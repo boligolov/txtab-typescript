@@ -1,0 +1,51 @@
+{
+  "name": "txtab",
+  "version": "1.0.0-dev.0",
+  "description": "Text Tables (.txtab): CSV that describes itself. Reads, checks, writes and changes the files, and makes SQL. For Node.js and the browser.",
+  "keywords": [
+    "csv",
+    "tsv",
+    "txtab",
+    "text tables",
+    "metadata",
+    "schema"
+  ],
+  "license": "MIT",
+  "homepage": "https://texttables.dev",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/boligolov/txtab-typescript.git"
+  },
+  "type": "module",
+  "sideEffects": false,
+  "exports": {
+    ".": {
+      "types": "./dist/index.d.ts",
+      "default": "./dist/index.js"
+    },
+    "./node": {
+      "types": "./dist/node.d.ts",
+      "default": "./dist/node.js"
+    }
+  },
+  "files": [
+    "dist"
+  ],
+  "engines": {
+    "node": ">=22.18"
+  },
+  "scripts": {
+    "data": "node scripts/data.ts",
+    "check": "tsc --noEmit",
+    "test": "node --test \"tests/*.test.ts\"",
+    "build": "node scripts/clean.ts && tsc -p tsconfig.build.json",
+    "prepack": "npm run check && npm test && npm run build"
+  },
+  "dependencies": {
+    "fflate": "^0.8.4"
+  },
+  "devDependencies": {
+    "@types/node": "^26.6.12",
+    "typescript": "^7.1.2"
+  }
+}
