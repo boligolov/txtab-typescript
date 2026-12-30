@@ -16,9 +16,9 @@ const data: unknown = {
     "keys.one_cascade_path: a record may be reached by on delete in one way only. In the order of the file, on delete (cascade, set-null and set-default alike) is left out and reported when the table refers to itself or a second path between two tables would appear. The same for on update, whose paths are counted apart.",
     "Generated names: ix_<table>_<n> for an index, uq_<table>_<n> for a unique index, both by position from 0 among those that are written; fk_<table>_<n> with keys.foreign_key_named; ck_<table>_<column> for a check after the data or with keys.check_named; seq_<table>_<column>. A name longer than 60 bytes is its first 40 characters, _ and the first 8 hex digits of its SHA-256.",
     "A sql-pre-data line of the dialect in a table block whose statement starts with CREATE TABLE replaces all that is generated for that table: what a person wrote wins. Other sql-pre-data lines run before all tables, sql-post-data lines after everything.",
-    "sql-type for the dialect replaces the type; then enum, min, max, len-min and len-max make no check, which is reported.",
+    "sql-type for the dialect replaces the type. Then enum, min, max, len-min and len-max make a check only when own_types has the kind of the column's type and matches the whole SQL type in lower case; otherwise they are left out and reported. Kinds: number for byte, short, int, long, decimal and double; text for string; date; datetime. The other types have none.",
     "sql-name replaces the name of a table or a column wherever the database sees it; generated names are made of name. Two tables, or two columns of a table, with the same name in the database are an error.",
-    "schemas: only when the user asks for the schemas of the file. Then a table with schema= is written {schema}.{table} everywhere, its sequence too, and create runs once for each schema, before the first table and after the sql-pre-data lines that make no table. note is reported once for each schema; default is the name for {schema_text} of a table without a schema. With foreign_key a foreign key to a table in another schema, or to one in none, is left out and reported. Without schemas in the dialect, or when the user does not ask, a schema is not used, which is reported.",
+    "schemas: only when the user asks for the schemas of the file. Then a table with schema= is written {schema}.{table} everywhere, its sequence too, and create runs once for each schema, before the first table and after the sql-pre-data lines that make no table. note is reported once for each schema; default is the name for {schema_text} of a table without a schema. {schema_text} is the name as a literal, {schema_name_text} the name in quotes as a literal. With foreign_key a foreign key to a table in another schema, or to one in none, is left out and reported. Without schemas in the dialect, or when the user does not ask, a schema is not used, which is reported.",
     "Order in a column: name and type, default, not null, in_column of comments, then the check; MariaDB takes no other.",
     "A check of a column has, joined by and: enum; min as {name} >= value; max as {name} <= value; len-min and len-max as length.sql >= and <= number. For the type float a bound is cast(value as the SQL type): 0.1 of 32 bits is not 0.1 of 64. With keys.check_null a column that may be null gets {name} is null or (the check).",
     "Left out of the check and reported: a bound when the rule of the type has text, or when the database cannot write it (Infinity); a length when length.not_on matches the whole SQL type, or on a column that is no string; pattern; enum, bounds and lengths on an array; bounds with parse-as; bounds and lengths with separator. A constraint that is constraint-invalid is not there.",
@@ -188,6 +188,12 @@ const data: unknown = {
       },
       "length": {
         "sql": "char_length({name})"
+      },
+      "own_types": {
+        "number": "(smallint|integer|int|bigint|int2|int4|int8|smallserial|serial|bigserial|numeric|decimal|double precision|float8)(\\([0-9, ]+\\))?",
+        "text": "(text|varchar|character varying|char|character|bpchar)(\\([0-9]+\\))?",
+        "date": "date",
+        "datetime": "timestamp(\\([0-9]\\))?( without time zone)?"
       },
       "schemas": {
         "create": "create schema if not exists {schema}"
@@ -402,6 +408,12 @@ const data: unknown = {
       "after_table": " default charset=utf8mb4 collate=utf8mb4_bin",
       "length": {
         "sql": "char_length({name})"
+      },
+      "own_types": {
+        "number": "(tinyint|smallint|mediumint|int|integer|bigint|decimal|numeric|double)(\\([0-9, ]+\\))?( unsigned)?( zerofill)?",
+        "text": "(char|varchar|tinytext|text|mediumtext|longtext)(\\([0-9]+\\))?",
+        "date": "date",
+        "datetime": "datetime(\\([0-9]\\))?"
       },
       "schemas": {
         "create": "create database if not exists {schema}"
@@ -631,6 +643,12 @@ const data: unknown = {
       "length": {
         "sql": "char_length({name})"
       },
+      "own_types": {
+        "number": "(tinyint|smallint|mediumint|int|integer|bigint|decimal|numeric|double)(\\([0-9, ]+\\))?( unsigned)?( zerofill)?",
+        "text": "(char|varchar|tinytext|text|mediumtext|longtext)(\\([0-9]+\\))?",
+        "date": "date",
+        "datetime": "datetime(\\([0-9]\\))?"
+      },
       "schemas": {
         "create": "create database if not exists {schema}"
       },
@@ -857,8 +875,14 @@ const data: unknown = {
       "length": {
         "sql": "len(cast({name} as nvarchar(max)) collate Latin1_General_100_CI_AS_SC + N'x') - 1"
       },
+      "own_types": {
+        "number": "(tinyint|smallint|int|bigint|decimal|numeric)(\\([0-9, ]+\\))?|float",
+        "text": "n?varchar\\(([0-9]+|max)\\)",
+        "date": "date",
+        "datetime": "datetime2(\\([0-9]\\))?"
+      },
       "schemas": {
-        "create": "if schema_id({schema_text}) is null exec('create schema {schema}')",
+        "create": "if schema_id({schema_text}) is null exec(N'create schema ' + {schema_name_text})",
         "default": "dbo"
       },
       "keys": {
@@ -1053,6 +1077,12 @@ const data: unknown = {
         "sql": "length({name})",
         "not_on": "clob"
       },
+      "own_types": {
+        "number": "(number|integer|int|smallint)(\\([0-9, ]+\\))?",
+        "text": "n?varchar2\\([0-9]+( char| byte)?\\)",
+        "date": "date",
+        "datetime": "timestamp(\\([0-9]\\))?"
+      },
       "schemas": {
         "note": "a schema is a user, who has to be there",
         "foreign_key": "in one schema"
@@ -1193,6 +1223,12 @@ const data: unknown = {
       "length": {
         "sql": "lengthUTF8({name})"
       },
+      "own_types": {
+        "number": "u?int(8|16|32|64)|float64|decimal\\([0-9, ]+\\)",
+        "text": "string|lowcardinality\\(string\\)",
+        "date": "date|date32",
+        "datetime": "datetime64\\([0-9]\\)"
+      },
       "schemas": {
         "create": "create database if not exists {schema}"
       },
@@ -1313,6 +1349,12 @@ const data: unknown = {
       "length": {
         "sql": "length({name})"
       },
+      "own_types": {
+        "number": "(tinyint|smallint|integer|int|bigint|hugeint|utinyint|usmallint|uinteger|ubigint|decimal|numeric|double)(\\([0-9, ]+\\))?",
+        "text": "(varchar|text|string|char)(\\([0-9]+\\))?",
+        "date": "date",
+        "datetime": "timestamp"
+      },
       "schemas": {
         "create": "create schema if not exists {schema}",
         "foreign_key": "in one schema"
@@ -1426,6 +1468,11 @@ const data: unknown = {
       },
       "length": {
         "sql": "length({name})"
+      },
+      "own_types": {
+        "number": "(tinyint|smallint|mediumint|int|integer|bigint|unsigned big int|int2|int8|numeric|decimal|real|double|double precision|float) ?(\\([0-9, ]+\\))?",
+        "text": "(text|varchar|char|character|character varying|nvarchar|nchar|clob) ?(\\([0-9]+\\))?",
+        "date": "date"
       },
       "keys": {
         "primary_key": "ok",

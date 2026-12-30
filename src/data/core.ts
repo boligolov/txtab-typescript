@@ -265,8 +265,7 @@ const data: unknown = {
           "meaning": "Unique in the file"
         },
         "schema": {
-          "kind": "identifier",
-          "invalid": "table-name-invalid",
+          "kind": "sql-name",
           "meaning": "Database schema the table is in; not part of its name in this file"
         },
         "sql-name": {

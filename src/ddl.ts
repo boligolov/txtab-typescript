@@ -54,6 +54,7 @@ interface Rules {
   };
   comments: { in_table?: string; in_column?: string; table?: string; column?: string; note?: string };
   length: { sql: string; not_on?: string };
+  own_types: Record<string, string>;
   schemas?: { create?: string; default?: string; foreign_key?: string; note?: string };
   after_table?: string;
   not_null?: { nullable: string; except: string };
@@ -354,8 +355,10 @@ function check(r: Rules, db: string, t: Tab, c: Col, sql: string, needed: boolea
   };
   if (limits.has("pattern")) left(["pattern"], "every database has its own regular expressions");
   const all = [...(c.choices.length > 0 ? ["enum"] : []), ...["min", "max", "len-min", "len-max"].filter((k) => limits.has(k))];
-  if (c.sqlTypes.get(db)) return left(all, "the type is from sql-type");
   if (type.array) return left(all, "the column is an array");
+  const written = c.sqlTypes.get(db);
+  const known = own(r.own_types, type.isInteger || type.name === "decimal" || type.name === "double" ? "number" : type.name === "string" ? "text" : type.name);
+  if (written && !(known && new RegExp(`^(?:${known})$`).test(written.toLowerCase()))) return left(all, "the type is from sql-type");
   const notOn = r.keys.check_not_on ?? [];
   if (c.identity && notOn.includes("identity")) return left(all, "the database numbers the column");
   const changes = t.foreignKeys.some((f) => f.columns.includes(c.name) && ACTIONS.some(({ key, known, written }) => r.keys[known].includes(dashed(f[key])) && notOn.includes(`${written} ${dashed(f[key])}`)));
@@ -653,7 +656,7 @@ export function script(doc: Doc, dialect: string, { schemas = false }: ScriptOpt
     if (t.inSchema !== undefined && !madeSchemas.has(t.inSchema)) {
       madeSchemas.add(t.inSchema);
       const { create: sql, note } = r.schemas!;
-      if (sql !== undefined) out.before.push(fill(sql, { schema: quote(r, t.inSchema), schema_text: textOf(r, t.inSchema) }));
+      if (sql !== undefined) out.before.push(fill(sql, { schema: quote(r, t.inSchema), schema_text: textOf(r, t.inSchema), schema_name_text: textOf(r, quote(r, t.inSchema)) }));
       if (note !== undefined) out.notes.push(`${t.inSchema}: ${note}`);
     }
     const c = create(t, db, r, places);
