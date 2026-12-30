@@ -186,3 +186,8 @@ test("SHA-256", () => {
     assert.equal(sha256(data), createHash("sha256").update(data).digest("hex"));
   }
 });
+
+test("the data of a table without a name is not lost silently", () => {
+  const doc = parse("# texttables=1\n# table rows=1\n# sql-pre-data sqlite CREATE TABLE x (id int)\nid\n1\n");
+  assert.throws(() => statements(doc, script(doc, "sqlite")).next(), DdlError);
+});

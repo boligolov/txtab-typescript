@@ -557,6 +557,8 @@ const SIZE = 500_000;
 export function* statements(doc: Doc, script: Script): Generator<string> {
   const r = rulesFor(script.dialect);
   const db = baseOf(script.dialect);
+  const unnamed = doc.tables.find((t) => !t.name); // the SQL of the file makes it, but under which name
+  if (unnamed) refuse(`the data of table ${unnamed.position} has nowhere to go: write # table name=…`);
   if (db === "mysql" || db === "mariadb") {
     // moments are written in UTC without saying so; a 0 stays a 0 in a numbered column; 0000-00-00 comes back as it was
     yield "set time_zone = '+00:00'";
