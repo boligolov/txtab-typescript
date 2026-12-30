@@ -6,7 +6,7 @@ in Node.js 22.18 or later and in the browser.
 
 It never connects to a database and never runs SQL: it gives you the statements.
 
-Not published yet. Until then: `npm run build`, then `npm install ../txtab-typescript`.
+Not published yet. Until then: `scripts/fetch-spec.sh` ([more](#development)), `npm run build`, then `npm install ../txtab-typescript`.
 
 ## Read
 
@@ -108,12 +108,21 @@ Archives are read with the compression methods Store and Deflate. Everything is 
 
 ## Development
 
+The code is driven by the vocabularies of the specification: [core.json](https://texttables.dev/spec/core.json), [extensions.json](https://texttables.dev/spec/extensions.json) and [ddl.json](https://texttables.dev/spec/ddl.json). There is no copy of them in this repository. Download them after cloning, and again when the specification changes:
+
+```sh
+scripts/fetch-spec.sh
+powershell -ExecutionPolicy Bypass -File scripts/fetch-spec.ps1   # Windows
+```
+
+The scripts put them in `data/` and make the modules of `src/data` from them. A built package has them inside.
+
 The fixtures are those of the specification, in `../texttables` or `$TXTAB_SPEC`.
 
 ```sh
 npm install
 npm test        # runs the sources, nothing has to be built
 npm run check   # types
-npm run data    # copies the vocabularies of the specification to src/data
+npm run data    # makes src/data from data/ again; fetch-spec does it too
 npm run build   # dist
 ```

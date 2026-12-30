@@ -106,7 +106,7 @@ test("the codes are those of the specification", () => {
   assert.deepEqual([...CODES].sort(), kinds.sort());
 });
 
-test("the vocabularies are those of the specification: npm run data", () => {
+test("the vocabularies are those of the specification: scripts/fetch-spec", () => {
   assert.deepEqual(core, json("spec/core.json"));
   assert.deepEqual(extensions, json("spec/extensions.json"));
   assert.deepEqual(ddl, json("spec/ddl.json"));

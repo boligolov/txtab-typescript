@@ -2,3 +2,7 @@ node_modules/
 dist/
 *.tgz
 .idea/
+
+# vocabularies of the specification: scripts/fetch-spec downloads them
+/data/
+/src/data/
