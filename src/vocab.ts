@@ -33,6 +33,8 @@ export interface Line {
   unknown_key?: string;
   misplaced_keys?: string[];
   keys?: Record<string, Key>;
+  /** Keys that end with a SQL dialect, by what is before it. */
+  dialect_keys?: Record<string, Key>;
 }
 
 export interface TypeDef {
@@ -138,7 +140,22 @@ export function codeOf(code: string): Code {
   return found;
 }
 
-export const isList = (line: string, key: string): boolean => own(CORE.lines[line]!.keys, key)?.list === true;
+/** Is it written like a SQL dialect? It may be one that is not known. */
+export const isDialect = (s: string): boolean => regex(CORE.sql.dialect_pattern).test(s);
+
+/** What core.json says about a key of a line. */
+export function keyDef(line: string, key: string): Key | undefined {
+  const { keys, dialect_keys: more = {} } = CORE.lines[line]!;
+  return own(keys, key) ?? Object.entries(more).find(([start]) => key.startsWith(start) && isDialect(key.slice(start.length)))?.[1];
+}
+
+/** The dialect at the end of a key such as `sql-type-postgres-17`. */
+export function dialectOfType(key: string): string | undefined {
+  const dialect = key.startsWith("sql-type-") ? key.slice(9) : "";
+  return isDialect(dialect) ? dialect : undefined;
+}
+
+export const isList = (line: string, key: string): boolean => keyDef(line, key)?.list === true;
 export const isCustom = (key: string): boolean => key.startsWith(CORE.file.custom_prefix);
 
 /** A number that the kind uint allows. */

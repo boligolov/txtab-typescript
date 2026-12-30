@@ -8,7 +8,7 @@ import { WriteError } from "./errors.ts";
 import type { Record } from "./model.ts";
 import { encode, hasSpaceAtAnEnd, isBroken, start, trimStart } from "./text.ts";
 import { Type } from "./types.ts";
-import { CORE, own } from "./vocab.ts";
+import { CORE, dialectOfType, own } from "./vocab.ts";
 import { zip } from "./zip.ts";
 
 /** A table to write. */
@@ -111,7 +111,7 @@ function look(t: NewTable, columns: Attrs[]): [number, Plan[]] {
 }
 
 /** Attributes of a column line in the order they are written; the others follow as they are given. */
-const ORDER = ["name", "title", "sql-name", "type", "unsigned", "required", "unique", "null", "escape", "enum", "default", "default-by", "identity", "sql-type", "unit", "description"];
+const ORDER = ["name", "title", "sql-name", "type", "unsigned", "required", "unique", "null", "escape", "enum", "default", "default-by", "identity", "sql-type-", "unit", "description"];
 
 /** Keys that say how the data is written, which is up to the writer. */
 const OWN = ["name", "rows", "header", "delim", "quote", "null", "reference", "encoding", "storage"];
@@ -137,7 +137,9 @@ export function* pieces(tables: Iterable<NewTable>, lines: Iterable<string>): Ge
     const [count, plans] = look(t, columns);
     yield line("table", [["name", [t.name]], ["rows", [String(count)]], ...keys]);
     for (const c of columns) {
-      const written = [...ORDER, ...[...c.keys()].filter((k) => !ORDER.includes(k))].map((k): [string, string[]] => {
+      const types = [...c.keys()].filter((k) => dialectOfType(k) !== undefined);
+      const keys = ORDER.flatMap((k) => (k === "sql-type-" ? types : [k]));
+      const written = [...keys, ...[...c.keys()].filter((k) => !keys.includes(k))].map((k): [string, string[]] => {
         const flag = own(CORE.lines.column!.keys, k)?.kind === "flag";
         return [k, c.all(k).filter((v) => !(flag && v === "0"))];
       });

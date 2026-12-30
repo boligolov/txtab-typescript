@@ -14,6 +14,14 @@ const same = (got: Uint8Array, path: string) => {
   assert.deepEqual(Buffer.from(got), want);
 };
 
+test("a version is written with hyphens", () => {
+  const doc = parse(Buffer.from("# texttables=1\n# table name=t\na\n1\n"));
+  for (const db of ["mysql-8.4", "postgres-", "Postgres"]) {
+    assert.throws(() => script(doc, db), DdlError);
+    assert.throws(() => sqlFor(doc, db), DdlError);
+  }
+});
+
 test("there are eight dialects", () => assert.equal(dialects.length, 8));
 
 for (const e of entries("sql")) {
@@ -28,6 +36,7 @@ for (const e of entries("sql")) {
       assert.equal(s.notes.length > warnings(db).length, e.reported?.includes(db) ?? false, s.notes.join("\n"));
     });
   }
+  for (const [db, want] of Object.entries<string[]>(e.before ?? {})) test(`${db}: ${e.id}`, () => assert.deepEqual(script(load(path), db).before, want));
   if (!e.extract && !e.extract_error) continue;
   test(`extract: ${e.id}`, () => {
     const doc = load(path);

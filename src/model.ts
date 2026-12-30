@@ -263,7 +263,7 @@ export interface Sql {
   table: number | undefined;
   /** `sql-pre-data`, `sql-post-data` or `sql-dql`. */
   keyword: string;
-  /** `postgres`, `mysql-8`… */
+  /** `postgres`, `mysql-8-4`… */
   dialect: string;
   statement?: string;
   /** The path of a script: see {@link Doc.open}. */

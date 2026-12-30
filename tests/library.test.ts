@@ -165,6 +165,7 @@ test("SQL and documentation", () => {
   assert.deepEqual([...statements(doc, script(doc, "sqlite"))].at(-1), `insert into "orders" ("id", "amount") values\n(1, 12.50),\n(2, NULL)`);
   assert.throws(() => script(doc, "access"), DdlError);
   assert.ok(matches("postgres", "postgres-17") && !matches("postgres-16", "postgres-17") && !matches("mysql", "postgres"));
+  assert.ok(matches("postgres-17", "postgres-17-1") && matches("postgres-17-1", "postgres-17") && !matches("postgres-1", "postgres-17"));
   assert.match(markdown(doc, "Orders"), /^# Orders\n\n## orders\n\n2 records\.\n/);
 });
 

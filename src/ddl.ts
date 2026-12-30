@@ -8,9 +8,9 @@ import { DdlError } from "./errors.ts";
 import type { Doc, Record as Row, Sql, Table } from "./model.ts";
 import { unescape } from "./parse.ts";
 import { sha256 } from "./sha256.ts";
-import { byteLength, compare, count, cut, encode, equal, trimEnd, utf8, withoutBom } from "./text.ts";
+import { byteLength, compare, count, cut, encode, equal, trim, trimEnd, utf8, withoutBom } from "./text.ts";
 import { base64Hex, dateOf, elements, seconds, Type } from "./types.ts";
-import { own } from "./vocab.ts";
+import { dialectOfType, isDialect, own } from "./vocab.ts";
 
 interface TypeRule {
   sql: string;
@@ -123,7 +123,8 @@ interface Col {
   unsigned: boolean;
   identity: boolean;
   /** Dialect → type. */
-  sqlTypes: Map<string, string>;
+  /** The type it has of its own in this database. */
+  ownType?: string;
   /** The number of the next record, when the records are known. */
   start?: bigint;
 }
@@ -183,8 +184,7 @@ function typeRule(r: Rules, c: Col, type: Type, db: string, isKey: boolean): Typ
 }
 
 function sqlType(r: Rules, c: Col, type: Type, db: string, isKey: boolean, notes: string[]): string {
-  const written = c.sqlTypes.get(db);
-  if (written) return written;
+  if (c.ownType !== undefined) return c.ownType;
   if (type.array) {
     const rule = r.types.array!;
     if (typeof rule === "string") return rule.replace("{type}", () => sqlType(r, c, type.element, db, false, notes));
@@ -356,9 +356,9 @@ function check(r: Rules, db: string, t: Tab, c: Col, sql: string, needed: boolea
   if (limits.has("pattern")) left(["pattern"], "every database has its own regular expressions");
   const all = [...(c.choices.length > 0 ? ["enum"] : []), ...["min", "max", "len-min", "len-max"].filter((k) => limits.has(k))];
   if (type.array) return left(all, "the column is an array");
-  const written = c.sqlTypes.get(db);
+  const written = c.ownType;
   const known = own(r.own_types, type.isInteger || type.name === "decimal" || type.name === "double" ? "number" : type.name === "string" ? "text" : type.name);
-  if (written && !(known && new RegExp(`^(?:${known})$`).test(written.toLowerCase()))) return left(all, "the type is from sql-type");
+  if (written && !(known && new RegExp(`^(?:${known})$`).test(written.toLowerCase()))) return left(all, "the type is written for this database");
   const notOn = r.keys.check_not_on ?? [];
   if (c.identity && notOn.includes("identity")) return left(all, "the database numbers the column");
   const changes = t.foreignKeys.some((f) => f.columns.includes(c.name) && ACTIONS.some(({ key, known, written }) => r.keys[known].includes(dashed(f[key])) && notOn.includes(`${written} ${dashed(f[key])}`)));
@@ -529,7 +529,7 @@ function create(t: Tab, db: string, r: Rules, places: ReadonlyMap<string, Tab>):
 }
 
 /** A table of a file, its columns in the order of the data. */
-function tabOf(t: Table, name: string, r: Rules, schemas: boolean): Tab {
+function tabOf(t: Table, name: string, r: Rules, dialect: string, schemas: boolean): Tab {
   const string = Type.parse("string")!;
   const notes: string[] = [];
   const columns = t.columns.map((c): Col => {
@@ -537,10 +537,7 @@ function tabOf(t: Table, name: string, r: Rules, schemas: boolean): Tab {
     const label = c.name ?? `column_${a.get("index")}`;
     if (!c.type) notes.push(`${label}: no type: taken for a text`);
     const d = a.get("default");
-    const sqlTypes = a.all("sql-type").map((x): [string, string] => {
-      const [dialect, type = ""] = cut(x, " ");
-      return [baseOf(dialect), type.trim()];
-    });
+    const ownType = ownTypeOf(a, dialect);
     return {
       name: label,
       sqlName: a.get("sql-name") ?? label,
@@ -553,7 +550,7 @@ function tabOf(t: Table, name: string, r: Rules, schemas: boolean): Tab {
       required: a.flag("required"),
       unsigned: a.flag("unsigned"),
       identity: a.flag("identity"),
-      sqlTypes: new Map(sqlTypes),
+      ...(ownType !== undefined && { ownType }),
       ...(t.read && a.flag("identity") && { start: nextNumber(t, c.position) }),
     };
   });
@@ -561,7 +558,7 @@ function tabOf(t: Table, name: string, r: Rules, schemas: boolean): Tab {
     if (t.columnAt(p)) continue;
     const cell = t.headerCells?.[p] || `column_${p}`;
     notes.push(`${cell}: not described: taken for a text`);
-    columns.push({ name: cell, sqlName: cell, limits: new Map(), position: p, type: string, attrs: new Attrs(), choices: [], required: false, unsigned: false, identity: false, sqlTypes: new Map() });
+    columns.push({ name: cell, sqlName: cell, limits: new Map(), position: p, type: string, attrs: new Attrs(), choices: [], required: false, unsigned: false, identity: false });
   }
   columns.sort((a, b) => (a.position === b.position ? 0 : a.position - b.position));
   return {
@@ -590,11 +587,27 @@ function nextNumber(t: Table, position: number | undefined): bigint {
   return last + 1n;
 }
 
-/** Is a `# sql-` line of this dialect for this target? Versions count when both have one. */
+/** Is SQL written for this dialect meant for this target? `postgres-17` is for `postgres`, `postgres-17` and `postgres-17-1`. */
 export function matches(written: string, target: string): boolean {
-  const [a, v] = cut(written, "-");
-  const [b, w] = cut(target, "-");
-  return a === b && (!v || !w || v === w);
+  const [a, b] = [written.split("-"), target.split("-")];
+  return a.every((x, i) => i >= b.length || x === b[i]);
+}
+
+/** The type a column has of its own in a database: the closest version counts, then the shortest, then the last. */
+function ownTypeOf(a: Attrs, target: string): string | undefined {
+  let [found, parts, common]: [string | undefined, number, number] = [undefined, 0, 0];
+  for (const k of a.keys()) {
+    const dialect = dialectOfType(k);
+    if (dialect === undefined || !matches(dialect, target)) continue;
+    const n = dialect.split("-").length;
+    const both = Math.min(n, target.split("-").length);
+    if (found === undefined || both > common || (both === common && n <= parts)) [found, parts, common] = [trim(a.get(k)!, " "), n, both];
+  }
+  return found;
+}
+
+function checkTarget(dialect: string): void {
+  if (!isDialect(dialect)) refuse(`${dialect} is no SQL dialect: write it like postgres or mysql-8-4`);
 }
 
 /** The SQL of a line, or of the script it names. */
@@ -609,6 +622,7 @@ function statement(doc: Doc, s: Sql): string {
  * of `sql-dql`, which are no part of loading. `keyword`: only these lines. Scripts are read; nothing is run.
  */
 export function sqlFor(doc: Doc, dialect: string, keyword?: "sql-pre-data" | "sql-post-data" | "sql-dql"): string[] {
+  checkTarget(dialect);
   const kinds = keyword === undefined ? ["sql-pre-data", "sql-post-data", "sql-dql"] : [keyword];
   return kinds.flatMap((k) => doc.sql.filter((s) => s.keyword === k && matches(s.dialect, dialect)).map((s) => statement(doc, s)));
 }
@@ -618,6 +632,7 @@ export function sqlFor(doc: Doc, dialect: string, keyword?: "sql-pre-data" | "sq
  * Throws a {@link DdlError} when they cannot be made.
  */
 export function script(doc: Doc, dialect: string, { schemas = false }: ScriptOptions = {}): Script {
+  checkTarget(dialect);
   const r = rulesFor(dialect);
   const db = baseOf(dialect);
   const out: Script = { dialect, before: [], after: [], notes: [], order: [], schemas };
@@ -632,7 +647,7 @@ export function script(doc: Doc, dialect: string, { schemas = false }: ScriptOpt
   }
   const all: Tab[] = [];
   for (const t of doc.tables) {
-    if (t.name !== undefined) all.push(tabOf(t, t.name, r, schemas));
+    if (t.name !== undefined) all.push(tabOf(t, t.name, r, dialect, schemas));
     else if (!written.has(t.position)) refuse(`table ${t.position} has no name: write # table name=…`);
   }
   const position = (name: string) => doc.table(name)!.position;
@@ -695,7 +710,7 @@ export function* statements(doc: Doc, script: Script): Generator<string> {
     if (!t) continue;
     if (!t.read) refuse(`${n}: the data in ${t.reference} cannot be read`);
     if (t.records.length === 0) continue;
-    const tab = tabOf(t, n, r, script.schemas);
+    const tab = tabOf(t, n, r, script.dialect, script.schemas);
     const columns = tab.columns.filter((c) => c.position < (t.width ?? 0));
     const table = fullName(r, tab);
     const around = (all: string[] = []) => (columns.some((c) => c.identity) ? all.filter((q) => q.includes("identity_insert")).map((q) => fill(q, { table })) : []);

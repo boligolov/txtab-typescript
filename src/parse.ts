@@ -11,7 +11,7 @@ import { type Files, open } from "./files.ts";
 import { Column, Doc, type ExtLine, type FieldReader, type ForeignKey, type Note, type Sql, Table } from "./model.ts";
 import { cut, decodeAs, encode, equal, linesOf, startsWith, trim, trimEnd, utf8, withoutBom } from "./text.ts";
 import { tokensOf, Type } from "./types.ts";
-import { CORE, EXT, type ExtensionName, fits, isCustom, isList, own, range, regex, uint } from "./vocab.ts";
+import { CORE, dialectOfType, EXT, type ExtensionName, fits, isCustom, isDialect, isList, keyDef, own, range, regex, uint } from "./vocab.ts";
 
 /** The text up to the closing quote, a doubled one being one, and where it ends. `from` is after the opening quote. */
 function unquote(s: string, from: number, quote: string): [string, number] | undefined {
@@ -177,7 +177,7 @@ export function decode(t: Table, raw: Uint8Array): string | undefined {
   return d?.text;
 }
 
-const isDialect = (name: string): boolean => own(CORE.sql.dialects, cut(name, "-")[0]) !== undefined;
+const isKnownDialect = (name: string): boolean => own(CORE.sql.dialects, cut(name, "-")[0]) !== undefined;
 const list = (v: string): string[] => v.split(",");
 
 /** A zero-based index below `length`. */
@@ -345,7 +345,7 @@ class Reading {
         this.#warn("key-misplaced", line, k);
         continue;
       }
-      const d = own(spec.keys, k);
+      const d = keyDef(kind, k);
       if (!d) {
         if (!this.#isKnownKey(kind, k)) this.#warn(spec.unknown_key ?? "key-unknown", line, k);
         out.set(k, ...all);
@@ -453,7 +453,10 @@ class Reading {
     for (const k of attrs.keys()) {
       if (isWritten(k) && own(keys, k)?.excludes?.some(isWritten)) fail("value-invalid", line, `${k} with another default`);
     }
-    for (const x of attrs.all("sql-type")) if (!isDialect(cut(x, " ")[0])) this.#warn("sql-dialect-unknown", line, x);
+    for (const k of attrs.keys()) {
+      const dialect = dialectOfType(k);
+      if (dialect !== undefined && !isKnownDialect(dialect)) this.#warn("sql-dialect-unknown", line, k);
+    }
     const c = new Column(attrs, line, header ? undefined : uint(attrs.get("index")!));
     const isOther = (o: Column) => !((c.name !== undefined && o.name === c.name) || (c.index !== undefined && o.index === c.index));
     const others = columns.filter(isOther);
@@ -473,7 +476,7 @@ class Reading {
     const [dialect, rest = ""] = cut(trim(payload), " ");
     const statement = trim(rest);
     const sql: Sql = { table, keyword, dialect, line };
-    if (statement === "" || !regex(CORE.sql.dialect_pattern).test(dialect)) return this.#warn("sql-malformed", line);
+    if (statement === "" || !isDialect(dialect)) return this.#warn("sql-malformed", line);
     if (statement.startsWith(`${CORE.sql.script_key}=`)) {
       let all: [string, string][] = [];
       try {
@@ -488,7 +491,7 @@ class Reading {
     } else {
       sql.statement = statement;
     }
-    if (!isDialect(dialect)) this.#warn("sql-dialect-unknown", line, dialect);
+    if (!isKnownDialect(dialect)) this.#warn("sql-dialect-unknown", line, dialect);
     this.#doc.sql.push(sql);
   }
 

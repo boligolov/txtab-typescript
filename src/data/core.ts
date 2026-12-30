@@ -152,8 +152,8 @@ const data: unknown = {
       ]
     },
     "sql-type": {
-      "pattern": "[a-z][a-z0-9]*(-[0-9][0-9A-Za-z.]*)? +[^ ].*",
-      "meaning": "a SQL dialect (sql.dialects), a space, a type in that dialect"
+      "pattern": ".*[^ ].*",
+      "meaning": "a type in a database, as written in its SQL"
     },
     "sql-name": {
       "pattern": ".+",
@@ -323,6 +323,12 @@ const data: unknown = {
       "payload": "tokens",
       "example": "# column name=amount type=decimal unit=USD description=\"Order total, VAT included\"",
       "unknown_key": "column-unknown-attribute",
+      "dialect_keys": {
+        "sql-type-": {
+          "kind": "sql-type",
+          "meaning": "The type in one database, for that dialect instead of type; the key ends with the dialect (sql.dialect_pattern). One that ends with anything else is an unknown key"
+        }
+      },
       "keys": {
         "name": {
           "kind": "identifier",
@@ -389,12 +395,6 @@ const data: unknown = {
             "default-by"
           ],
           "meaning": "1: the database numbers new records"
-        },
-        "sql-type": {
-          "kind": "sql-type",
-          "list": true,
-          "invalid": "sql-malformed",
-          "meaning": "The type in one database, for that dialect instead of type"
         },
         "sql-name": {
           "kind": "sql-name",
@@ -603,7 +603,7 @@ const data: unknown = {
     }
   },
   "sql": {
-    "dialect_pattern": "[a-z][a-z0-9]*(-[0-9][0-9A-Za-z.]*)?",
+    "dialect_pattern": "[a-z][a-z0-9]*(-[0-9][0-9a-z]*)*",
     "dialects": {
       "ansi": "Standard SQL",
       "postgres": "PostgreSQL",
