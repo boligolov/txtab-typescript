@@ -11,16 +11,31 @@ import { Zip } from "./zip.ts";
 
 const FLAG = "# meta-comment-truncated";
 
-/** The files of an archive, its main file and its comment. */
-export function openArchive(data: Uint8Array): { files: Files; main: Uint8Array; comment: Uint8Array } {
+/** What is in a `.txtab.zip`. */
+export interface Archive {
+  /** The name of the `.txtab` in it. */
+  name: string;
+  /** The bytes of the `.txtab`. */
+  main: Uint8Array;
+  /** The other files, and this one; with `list`. */
+  files: Required<Files>;
+  /** The ZIP comment: a description of the file, when the writer put it there. */
+  comment: Uint8Array;
+}
+
+/**
+ * Opens a `.txtab.zip` without reading the document: to see what is in it, or to change its `.txtab` with an `Editor`.
+ * Throws a `ReadError` when it is no such archive.
+ */
+export function openArchive(data: Uint8Array | ArrayBuffer): Archive {
   try {
-    const zip = new Zip(data);
+    const zip = new Zip(data instanceof Uint8Array ? data : new Uint8Array(data));
     const first = zip.entries[0];
     if (!first) return fail("archive-unreadable", 0, "no files in it");
     if (!fitsExt("archive", "main-file", first.name)) return fail("archive-unreadable", 0, `the first entry is ${first.name}`);
     const entries = new Map<string, (typeof zip.entries)[number]>();
     for (const e of zip.entries) if (!e.name.endsWith("/") && !entries.has(e.name)) entries.set(e.name, e);
-    const files: Files = {
+    const files: Required<Files> = {
       read(path) {
         const e = entries.get(path);
         try {
@@ -31,7 +46,7 @@ export function openArchive(data: Uint8Array): { files: Files; main: Uint8Array;
       },
       list: (directory) => below(entries.keys(), directory),
     };
-    return { files, main: zip.read(first), comment: zip.comment };
+    return { name: first.name, files, main: zip.read(first), comment: zip.comment };
   } catch (e) {
     return fail("archive-unreadable", 0, e instanceof RangeError ? "the archive is cut" : (e as Error).message);
   }

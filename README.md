@@ -102,6 +102,7 @@ Dialects: `postgres`, `mysql`, `mariadb`, `mssql`, `oracle`, `clickhouse`, `duck
 - `describe(csv, "orders.csv")` makes a description for a CSV file: names, types, null markers.
 - `markdown(doc, "Orders")` makes a page of documentation.
 - `peek(bytes)` gives the description without the data.
+- `openArchive(bytes)` gives the files in a `.txtab.zip`, to look at them or to change its `.txtab` with an `Editor`.
 
 Archives are read with the compression methods Store and Deflate. Everything is read into memory.
 

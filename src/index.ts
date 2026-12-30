@@ -13,6 +13,7 @@
  * @module
  */
 
+export { type Archive, openArchive } from "./archive.ts";
 export { Attrs, type Keys, type KeyValue } from "./attrs.ts";
 export { dialects, matches, type Script, script, sqlFor, statements } from "./ddl.ts";
 export { describe, type DescribeOptions, identifier } from "./describe.ts";

@@ -8,7 +8,7 @@ import { createHash } from "node:crypto";
 
 import { sha256 } from "../src/sha256.ts";
 import {
-  archive, DdlError, describe, edit, Editor, identifier, load, markdown, matches, type NewTable, parse, parseArchive, peek, ReadError, script, statements, Type, write, WriteError, writeFile,
+  archive, DdlError, describe, edit, Editor, identifier, load, markdown, matches, type NewTable, openArchive, parse, parseArchive, peek, ReadError, script, statements, Type, write, WriteError, writeFile,
 } from "../src/node.ts";
 
 const text = (data: Uint8Array): string => new TextDecoder().decode(data);
@@ -135,6 +135,17 @@ test("an archive is the same each time", () => {
   assert.deepEqual(archive("people.txtab", main), archive("people.txtab", main));
   assert.ok(parseArchive(archive("people.txtab", main)).verified);
   assert.throws(() => archive("a/people.txtab", main), WriteError);
+});
+
+test("an archive is opened, and the file in it changed", () => {
+  const { name, main, files, comment } = openArchive(archive("people.txtab", write([people])));
+  assert.equal(name, "people.txtab");
+  assert.deepEqual(files.list(""), ["people.txtab"]);
+  assert.match(text(comment), /^# texttables=1\n# table name=people /);
+  const file = new Editor(main, { files });
+  file.table().rows.pop();
+  assert.equal(parseArchive(archive(name, file.bytes())).table("people")!.records.length, 2);
+  assert.throws(() => openArchive(new Uint8Array(30)), ReadError);
 });
 
 test("a CSV is described", () => {
