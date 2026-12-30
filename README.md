@@ -88,9 +88,10 @@ other claims about the data are corrected or dropped.
 ```ts
 import { script, sqlFor, statements } from "txtab";
 
-const s = script(doc, "postgres"); // CREATE TABLE, keys, indexes, comments
+const s = script(doc, "postgres"); // CREATE TABLE, keys, checks, indexes, comments
 s.notes;                           // what the database cannot do: nothing is dropped silently
 for (const sql of statements(doc, s)) console.log(`${sql};`); // with the data
+script(doc, "postgres", { schemas: true }); // each table in its schema=, not where the connection points
 
 sqlFor(doc, "postgres"); // the SQL that is written in the file itself
 ```

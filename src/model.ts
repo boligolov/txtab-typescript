@@ -200,6 +200,8 @@ export class Column {
    * where null is a part that is empty or cannot be read.
    */
   parsed: (string | null | (string | null)[])[] | undefined;
+  /** Its constraints that make sense: `min`, `max`, `len-min`, `len-max`, `pattern`, as written. */
+  limits = new Map<string, string>();
   /** @internal `index=` of a table without a header row. */
   readonly index: number | undefined;
 
@@ -236,6 +238,8 @@ export interface ForeignKey {
   target: string[];
   /** `cascade`, `set-null`…, when it is written. */
   onDelete?: string;
+  /** The same for a change of the key it refers to. */
+  onUpdate?: string;
 }
 
 /** A `# note` line. */

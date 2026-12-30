@@ -12,11 +12,17 @@ const data: unknown = {
     "A unique line that repeats the primary key or another one is written once. With keys.one_index_per_columns so is an index that repeats a key.",
     "A foreign key refers to the primary key or a unique key of its target: reorder the pairs as in that key, the primary key first, and leave out and report one that refers to no key. With unique 'index where not null' a unique key with a column that may be null is no key here.",
     "foreign_key 'in_table, target first': the table referred to must exist; leave out and report a foreign key that closes a circle.",
-    "keys.on_delete_not_on: with such a column in the foreign key, on delete is left out and reported. A column of the primary key is required too; default and default-by are defaults.",
-    "keys.one_cascade_path: a record may be reached by on delete in one way only. In the order of the file, on delete (cascade, set-null and set-default alike) is left out and reported when the table refers to itself or a second path between two tables would appear.",
+    "keys.on_delete_not_on: with such a column in the foreign key, on delete is left out and reported, and so is on update. A column of the primary key is required too; default and default-by are defaults.",
+    "keys.one_cascade_path: a record may be reached by on delete in one way only. In the order of the file, on delete (cascade, set-null and set-default alike) is left out and reported when the table refers to itself or a second path between two tables would appear. The same for on update, whose paths are counted apart.",
     "Generated names: ix_<table>_<n> for an index, uq_<table>_<n> for a unique index, both by position from 0 among those that are written; fk_<table>_<n> with keys.foreign_key_named; ck_<table>_<column> for a check after the data or with keys.check_named; seq_<table>_<column>. A name longer than 60 bytes is its first 40 characters, _ and the first 8 hex digits of its SHA-256.",
     "A sql-pre-data line of the dialect in a table block whose statement starts with CREATE TABLE replaces all that is generated for that table: what a person wrote wins. Other sql-pre-data lines run before all tables, sql-post-data lines after everything.",
-    "sql-type for the dialect replaces the type; then enum makes no check.",
+    "sql-type for the dialect replaces the type; then enum, min, max, len-min and len-max make no check, which is reported.",
+    "sql-name replaces the name of a table or a column wherever the database sees it; generated names are made of name. Two tables, or two columns of a table, with the same name in the database are an error.",
+    "schemas: only when the user asks for the schemas of the file. Then a table with schema= is written {schema}.{table} everywhere, its sequence too, and create runs once for each schema, before the first table and after the sql-pre-data lines that make no table. note is reported once for each schema; default is the name for {schema_text} of a table without a schema. With foreign_key a foreign key to a table in another schema, or to one in none, is left out and reported. Without schemas in the dialect, or when the user does not ask, a schema is not used, which is reported.",
+    "Order in a column: name and type, default, not null, in_column of comments, then the check; MariaDB takes no other.",
+    "A check of a column has, joined by and: enum; min as {name} >= value; max as {name} <= value; len-min and len-max as length.sql >= and <= number. For the type float a bound is cast(value as the SQL type): 0.1 of 32 bits is not 0.1 of 64. With keys.check_null a column that may be null gets {name} is null or (the check).",
+    "Left out of the check and reported: a bound when the rule of the type has text, or when the database cannot write it (Infinity); a length when length.not_on matches the whole SQL type, or on a column that is no string; pattern; enum, bounds and lengths on an array; bounds with parse-as; bounds and lengths with separator. A constraint that is constraint-invalid is not there.",
+    "keys.check_not_on: a column that is numbered, or is in a foreign key with this action, gets no check, which is reported.",
     "Everything a database cannot do is reported: every note that was used, warnings, and each key left out. Nothing is dropped silently.",
     "Names are always quoted, with the closing quote doubled inside. A name longer than name_max, or with one of not_in_names, is an error, not a cut."
   ],
@@ -57,6 +63,7 @@ const data: unknown = {
             "with": [
               "precision"
             ],
+            "text": true,
             "note": "more digits than the database has: kept as text"
           },
           {
@@ -179,6 +186,12 @@ const data: unknown = {
         "table": "comment on table {table} is {text}",
         "column": "comment on column {table}.{name} is {text}"
       },
+      "length": {
+        "sql": "char_length({name})"
+      },
+      "schemas": {
+        "create": "create schema if not exists {schema}"
+      },
       "keys": {
         "primary_key": "ok",
         "unique": "ok",
@@ -186,6 +199,12 @@ const data: unknown = {
         "index": "after_data",
         "check": "in_table",
         "on_delete": [
+          "restrict",
+          "cascade",
+          "set-null",
+          "set-default"
+        ],
+        "on_update": [
           "restrict",
           "cascade",
           "set-null",
@@ -229,6 +248,7 @@ const data: unknown = {
             "with": [
               "precision"
             ],
+            "text": true,
             "note": "more digits than the database has: kept as text"
           },
           {
@@ -380,6 +400,12 @@ const data: unknown = {
         "in_column": " comment {text}"
       },
       "after_table": " default charset=utf8mb4 collate=utf8mb4_bin",
+      "length": {
+        "sql": "char_length({name})"
+      },
+      "schemas": {
+        "create": "create database if not exists {schema}"
+      },
       "keys": {
         "primary_key": "ok",
         "unique": "ok",
@@ -391,8 +417,19 @@ const data: unknown = {
           "cascade",
           "set-null"
         ],
+        "on_update": [
+          "restrict",
+          "cascade",
+          "set-null"
+        ],
         "check_named": true,
         "foreign_key_named": true,
+        "check_not_on": [
+          "identity",
+          "on-delete set-null",
+          "on-update cascade",
+          "on-update set-null"
+        ],
         "on_delete_not_on": [
           "set-null: required"
         ],
@@ -439,6 +476,7 @@ const data: unknown = {
             "with": [
               "precision"
             ],
+            "text": true,
             "note": "more digits than the database has: kept as text"
           },
           {
@@ -590,6 +628,12 @@ const data: unknown = {
         "in_column": " comment {text}"
       },
       "after_table": " default charset=utf8mb4 collate=utf8mb4_bin",
+      "length": {
+        "sql": "char_length({name})"
+      },
+      "schemas": {
+        "create": "create database if not exists {schema}"
+      },
       "keys": {
         "primary_key": "ok",
         "unique": "ok",
@@ -601,7 +645,18 @@ const data: unknown = {
           "cascade",
           "set-null"
         ],
+        "on_update": [
+          "restrict",
+          "cascade",
+          "set-null"
+        ],
         "foreign_key_named": true,
+        "check_not_on": [
+          "identity",
+          "on-delete set-null",
+          "on-update cascade",
+          "on-update set-null"
+        ],
         "on_delete_not_on": [
           "set-null: required"
         ],
@@ -647,6 +702,7 @@ const data: unknown = {
             "with": [
               "precision"
             ],
+            "text": true,
             "note": "more digits than the database has: kept as text"
           },
           {
@@ -795,8 +851,15 @@ const data: unknown = {
         ]
       },
       "comments": {
-        "table": "exec sp_addextendedproperty 'MS_Description', {text}, 'schema', 'dbo', 'table', {table_text}",
-        "column": "exec sp_addextendedproperty 'MS_Description', {text}, 'schema', 'dbo', 'table', {table_text}, 'column', {name_text}"
+        "table": "exec sp_addextendedproperty 'MS_Description', {text}, 'schema', {schema_text}, 'table', {table_text}",
+        "column": "exec sp_addextendedproperty 'MS_Description', {text}, 'schema', {schema_text}, 'table', {table_text}, 'column', {name_text}"
+      },
+      "length": {
+        "sql": "len(cast({name} as nvarchar(max)) collate Latin1_General_100_CI_AS_SC + N'x') - 1"
+      },
+      "schemas": {
+        "create": "if schema_id({schema_text}) is null exec('create schema {schema}')",
+        "default": "dbo"
       },
       "keys": {
         "primary_key": "ok",
@@ -805,6 +868,11 @@ const data: unknown = {
         "index": "after_data",
         "check": "in_table",
         "on_delete": [
+          "cascade",
+          "set-null",
+          "set-default"
+        ],
+        "on_update": [
           "cascade",
           "set-null",
           "set-default"
@@ -857,6 +925,7 @@ const data: unknown = {
             "with": [
               "precision"
             ],
+            "text": true,
             "note": "more digits than the database has: kept as text"
           },
           {
@@ -890,6 +959,7 @@ const data: unknown = {
         "json": "clob",
         "time": {
           "sql": "varchar2(18)",
+          "text": true,
           "note": "no type for a time: kept as text"
         },
         "datetime": [
@@ -979,6 +1049,14 @@ const data: unknown = {
         "table": "comment on table {table} is {text}",
         "column": "comment on column {table}.{name} is {text}"
       },
+      "length": {
+        "sql": "length({name})",
+        "not_on": "clob"
+      },
+      "schemas": {
+        "note": "a schema is a user, who has to be there",
+        "foreign_key": "in one schema"
+      },
       "keys": {
         "primary_key": "ok",
         "unique": "ok",
@@ -989,6 +1067,7 @@ const data: unknown = {
           "cascade",
           "set-null"
         ],
+        "on_update": [],
         "not_in_keys": "[cb]lob",
         "one_index_per_columns": true
       },
@@ -1027,6 +1106,7 @@ const data: unknown = {
             "with": [
               "precision"
             ],
+            "text": true,
             "note": "more digits than the database has: kept as text"
           },
           {
@@ -1054,6 +1134,7 @@ const data: unknown = {
         "json": "String",
         "time": {
           "sql": "String",
+          "text": true,
           "note": "no type for a time: kept as text"
         },
         "datetime": [
@@ -1109,13 +1190,21 @@ const data: unknown = {
         "in_column": " comment {text}"
       },
       "after_table": " engine=MergeTree order by {key}",
+      "length": {
+        "sql": "lengthUTF8({name})"
+      },
+      "schemas": {
+        "create": "create database if not exists {schema}"
+      },
       "keys": {
         "primary_key": "none",
         "unique": "none",
         "foreign_key": "none",
         "index": "none",
         "check": "after_data",
-        "on_delete": []
+        "check_null": true,
+        "on_delete": [],
+        "on_update": []
       },
       "not_null": {
         "nullable": "Nullable({type})",
@@ -1158,6 +1247,7 @@ const data: unknown = {
             "with": [
               "precision"
             ],
+            "text": true,
             "note": "more digits than the database has: kept as text"
           },
           {
@@ -1220,6 +1310,13 @@ const data: unknown = {
         "table": "comment on table {table} is {text}",
         "column": "comment on column {table}.{name} is {text}"
       },
+      "length": {
+        "sql": "length({name})"
+      },
+      "schemas": {
+        "create": "create schema if not exists {schema}",
+        "foreign_key": "in one schema"
+      },
       "keys": {
         "primary_key": "ok",
         "unique": "ok",
@@ -1227,6 +1324,7 @@ const data: unknown = {
         "index": "after_data",
         "check": "in_table",
         "on_delete": [],
+        "on_update": [],
         "not_in_keys": ".*\\[\\]"
       },
       "warnings": [
@@ -1283,9 +1381,18 @@ const data: unknown = {
         "date": "text",
         "uuid": "text",
         "json": "text",
-        "time": "text",
-        "datetime": "text",
-        "datetimetz": "text",
+        "time": {
+          "sql": "text",
+          "text": true
+        },
+        "datetime": {
+          "sql": "text",
+          "text": true
+        },
+        "datetimetz": {
+          "sql": "text",
+          "text": true
+        },
         "binary": "blob",
         "array": {
           "sql": "text",
@@ -1317,6 +1424,9 @@ const data: unknown = {
       "comments": {
         "note": "no comments"
       },
+      "length": {
+        "sql": "length({name})"
+      },
       "keys": {
         "primary_key": "ok",
         "unique": "ok",
@@ -1324,6 +1434,12 @@ const data: unknown = {
         "index": "after_data",
         "check": "in_table",
         "on_delete": [
+          "restrict",
+          "cascade",
+          "set-null",
+          "set-default"
+        ],
+        "on_update": [
           "restrict",
           "cascade",
           "set-null",

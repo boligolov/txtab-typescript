@@ -5,7 +5,7 @@ import { dirname } from "node:path";
 import { test } from "node:test";
 
 import { warnings } from "../src/ddl.ts";
-import { Attrs, DdlError, dialects, directory, edit, load, parse, ReadError, script, sqlFor, write, WriteError } from "../src/node.ts";
+import { Attrs, DdlError, dialects, directory, edit, load, parse, ReadError, script, sqlFor, statements, write, WriteError } from "../src/node.ts";
 import { entries, type Entry, suite } from "./spec.ts";
 
 const same = (got: Uint8Array, path: string) => {
@@ -21,8 +21,8 @@ for (const e of entries("sql")) {
   for (const db of dialects) {
     test(`sql: ${e.id} ${db}`, () => {
       const doc = load(path);
-      if (e.refused?.includes(db)) return assert.throws(() => script(doc, db), DdlError);
-      const s = script(doc, db);
+      if (e.refused?.includes(db)) return assert.throws(() => script(doc, db, { schemas: e.schemas }), DdlError);
+      const s = script(doc, db, { schemas: e.schemas });
       const lines = (all: string[]) => all.map((q) => `${q};\n`).join("");
       same(Buffer.from(`${lines(s.before)}-- data\n${lines(s.after)}`), path.replace(/\.txtab$/, `.${db}.sql`));
       assert.equal(s.notes.length > warnings(db).length, e.reported?.includes(db) ?? false, s.notes.join("\n"));
@@ -76,4 +76,12 @@ test("keys come as an object, as pairs or as attributes", () => {
   assert.equal(as({ name: "id", type: "long", required: true, unique: false, unit: null }), want);
   assert.equal(as([["name", "id"], ["type", "long"], ["required", 1]]), want);
   assert.equal(as(new Attrs({ name: "id", type: "long", required: "1" })), want);
+});
+
+test("data goes to the schemas, under the names of the database", () => {
+  const doc = parse('# texttables=1\n# table name=a schema=s sql-name="order items"\n# column name=id sql-name="Item No" type=int identity=1\nid\n5\n');
+  const rows = (schemas: boolean) => [...statements(doc, script(doc, "mssql", { schemas }))].filter((q) => /^(insert|set)/.test(q));
+  const into = (table: string) => [`set identity_insert ${table} on`, `insert into ${table} ([Item No]) values\n(5)`, `set identity_insert ${table} off`];
+  assert.deepEqual(rows(false), into("[order items]"));
+  assert.deepEqual(rows(true), into("[s].[order items]"));
 });

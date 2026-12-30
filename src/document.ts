@@ -108,7 +108,7 @@ function table(doc: Doc, t: Table): string[] {
   }
   const keys = t.primaryKey.length > 0 ? [`- Primary key: ${codes(t.primaryKey)}`] : [];
   keys.push(...t.unique.map((u) => `- Unique: ${codes(u)}`));
-  keys.push(...t.foreignKeys.map((f) => `- ${codes(f.columns)} → ${code(f.table)} (${codes(f.target)})${f.onDelete === undefined ? "" : `, on delete: ${f.onDelete}`}`));
+  keys.push(...t.foreignKeys.map((f) => `- ${codes(f.columns)} → ${code(f.table)} (${codes(f.target)})${f.onDelete === undefined ? "" : `, on delete: ${f.onDelete}`}${f.onUpdate === undefined ? "" : `, on update: ${f.onUpdate}`}`));
   out.push(...closed(keys));
   const mine = notes(doc.notes.filter((n) => n.table === t.position), t.primaryKey);
   if (mine.length > 0) out.push("### Notes", "", ...mine);

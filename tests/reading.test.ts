@@ -73,8 +73,8 @@ function checkTable(t: Table, want: Entry): void {
     meta: (w) => assert.deepEqual(pick(t.meta, w), w),
     foreign_keys: (w) =>
       assert.deepEqual(
-        sorted(t.foreignKeys.map((f) => ({ columns: f.columns, table: f.table, target: f.target, on_delete: f.onDelete }))),
-        sorted(w.map((f: Entry) => ({ columns: f.columns, table: f.table, target: f.target, on_delete: f.on_delete }))),
+        sorted(t.foreignKeys.map((f) => ({ columns: f.columns, table: f.table, target: f.target, on_delete: f.onDelete, on_update: f.onUpdate }))),
+        sorted(w.map((f: Entry) => ({ columns: f.columns, table: f.table, target: f.target, on_delete: f.on_delete, on_update: f.on_update }))),
       ),
     parsed: (w) => Object.entries(w).forEach(([c, v]) => assert.deepEqual(t.column(c)?.parsed, v, c)),
   };

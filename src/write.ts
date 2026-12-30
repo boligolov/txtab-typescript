@@ -111,7 +111,7 @@ function look(t: NewTable, columns: Attrs[]): [number, Plan[]] {
 }
 
 /** Attributes of a column line in the order they are written; the others follow as they are given. */
-const ORDER = ["name", "title", "type", "unsigned", "required", "unique", "null", "escape", "enum", "default", "default-by", "identity", "sql-type", "unit", "description"];
+const ORDER = ["name", "title", "sql-name", "type", "unsigned", "required", "unique", "null", "escape", "enum", "default", "default-by", "identity", "sql-type", "unit", "description"];
 
 /** Keys that say how the data is written, which is up to the writer. */
 const OWN = ["name", "rows", "header", "delim", "quote", "null", "reference", "encoding", "storage"];

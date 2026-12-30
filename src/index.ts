@@ -15,7 +15,7 @@
 
 export { type Archive, openArchive } from "./archive.ts";
 export { Attrs, type Keys, type KeyValue } from "./attrs.ts";
-export { dialects, matches, type Script, script, sqlFor, statements } from "./ddl.ts";
+export { dialects, matches, type Script, script, type ScriptOptions, sqlFor, statements } from "./ddl.ts";
 export { describe, type DescribeOptions, identifier } from "./describe.ts";
 export { markdown } from "./document.ts";
 export { Editor, type EditTable, type Row } from "./edit.ts";

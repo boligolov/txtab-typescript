@@ -155,6 +155,10 @@ const data: unknown = {
       "pattern": "[a-z][a-z0-9]*(-[0-9][0-9A-Za-z.]*)? +[^ ].*",
       "meaning": "a SQL dialect (sql.dialects), a space, a type in that dialect"
     },
+    "sql-name": {
+      "pattern": ".+",
+      "meaning": "a name in a database, any text but an empty one"
+    },
     "enum": {
       "meaning": "values separated by |"
     },
@@ -211,6 +215,7 @@ const data: unknown = {
       "misplaced_keys": [
         "name",
         "schema",
+        "sql-name",
         "description",
         "rows",
         "header",
@@ -263,6 +268,10 @@ const data: unknown = {
           "kind": "identifier",
           "invalid": "table-name-invalid",
           "meaning": "Database schema the table is in; not part of its name in this file"
+        },
+        "sql-name": {
+          "kind": "sql-name",
+          "meaning": "The table's name in a database instead of name; everything in the file uses name"
         },
         "description": {
           "kind": "text",
@@ -388,6 +397,10 @@ const data: unknown = {
           "invalid": "sql-malformed",
           "meaning": "The type in one database, for that dialect instead of type"
         },
+        "sql-name": {
+          "kind": "sql-name",
+          "meaning": "The column's name in a database instead of name; everything in the file uses name"
+        },
         "unit": {
           "kind": "text",
           "meaning": "Unit of measurement, ISO 4217 currency code, a/b for per unit, or @column for a unit per row"
@@ -450,6 +463,11 @@ const data: unknown = {
           "kind": "on-delete",
           "default": "no-action",
           "meaning": "What happens to a record when the one it refers to is deleted"
+        },
+        "on-update": {
+          "kind": "on-delete",
+          "default": "no-action",
+          "meaning": "What happens to a record when the key it refers to changes"
         }
       }
     },

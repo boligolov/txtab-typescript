@@ -17,6 +17,7 @@ interface TypeRule {
   with?: string[];
   max?: Record<string, number>;
   key?: boolean;
+  text?: boolean;
   note?: string;
 }
 
@@ -52,6 +53,8 @@ interface Rules {
     note?: string;
   };
   comments: { in_table?: string; in_column?: string; table?: string; column?: string; note?: string };
+  length: { sql: string; not_on?: string };
+  schemas?: { create?: string; default?: string; foreign_key?: string; note?: string };
   after_table?: string;
   not_null?: { nullable: string; except: string };
   keys: {
@@ -60,7 +63,10 @@ interface Rules {
     foreign_key: string;
     index: string;
     check: string;
+    check_null?: boolean;
+    check_not_on?: string[];
     on_delete: string[];
+    on_update: string[];
     on_delete_not_on?: string[];
     one_cascade_path?: boolean;
     check_named?: boolean;
@@ -91,16 +97,27 @@ export interface Script {
   notes: string[];
   /** The tables in the order to fill them. */
   order: string[];
+  /** The tables are in the schemas of the file. */
+  schemas: boolean;
+}
+
+export interface ScriptOptions {
+  /** Put each table in its `schema=`, and make the schemas that are not there. Otherwise it goes where the connection points. */
+  schemas?: boolean | undefined;
 }
 
 /** A column with what a database has to know. */
 interface Col {
   name: string;
+  /** The name in the database. */
+  sqlName: string;
   position: number;
   type: Type;
   attrs: Attrs;
   default?: string;
   choices: string[];
+  /** The constraints that make sense. */
+  limits: ReadonlyMap<string, string>;
   required: boolean;
   unsigned: boolean;
   identity: boolean;
@@ -110,15 +127,23 @@ interface Col {
   start?: bigint;
 }
 
+/** Where a table is in the database. */
+interface Place {
+  sqlName: string;
+  /** When the schemas are asked for, and the database has them. */
+  inSchema: string | undefined;
+}
+
 interface Fk {
   columns: string[];
   table: string;
   target: string[];
   /** Empty when there is none. */
   onDelete: string;
+  onUpdate: string;
 }
 
-interface Tab {
+interface Tab extends Place {
   name: string;
   schema: string | undefined;
   description: string | undefined;
@@ -143,6 +168,19 @@ function rulesFor(dialect: string): Rules {
 /** Fills in `{name}` places. */
 const fill = (template: string, values: Record<string, string>): string => template.replace(/\{([a-z_]+)\}/g, (all, k: string) => own(values, k) ?? all);
 
+/** The rule for a type that is no array, with its SQL filled in. */
+function typeRule(r: Rules, c: Col, type: Type, db: string, isKey: boolean): TypeRule {
+  const rule = own(r.types, `${type.name}${c.unsigned && type.isInteger ? " unsigned" : ""}`) ?? [];
+  if (typeof rule === "string") return { sql: rule };
+  const size = (k: string) => type.params.get(k);
+  for (const x of Array.isArray(rule) ? rule : [rule]) {
+    const fits = (x.with ?? []).every((k) => size(k) !== undefined) && Object.entries(x.max ?? {}).every(([k, top]) => (size(k) ?? 0) <= top);
+    if (!fits || (x.key && !isKey)) continue;
+    return { ...x, sql: fill(x.sql, Object.fromEntries([...type.params].map(([k, n]) => [k, BigInt(n).toString()]))) };
+  }
+  return refuse(`${c.name}: no type for ${type} in ${db}`);
+}
+
 function sqlType(r: Rules, c: Col, type: Type, db: string, isKey: boolean, notes: string[]): string {
   const written = c.sqlTypes.get(db);
   if (written) return written;
@@ -153,16 +191,9 @@ function sqlType(r: Rules, c: Col, type: Type, db: string, isKey: boolean, notes
     notes.push(`${c.name}: ${note}`);
     return sql;
   }
-  const rule = own(r.types, `${type.name}${c.unsigned && type.isInteger ? " unsigned" : ""}`) ?? [];
-  if (typeof rule === "string") return rule;
-  const size = (k: string) => type.params.get(k);
-  for (const x of Array.isArray(rule) ? rule : [rule]) {
-    const fits = (x.with ?? []).every((k) => size(k) !== undefined) && Object.entries(x.max ?? {}).every(([k, top]) => (size(k) ?? 0) <= top);
-    if (!fits || (x.key && !isKey)) continue;
-    if (x.note !== undefined) notes.push(`${c.name}: ${x.note}`);
-    return fill(x.sql, Object.fromEntries([...type.params].map(([k, n]) => [k, BigInt(n).toString()])));
-  }
-  return refuse(`${c.name}: no type for ${type} in ${db}`);
+  const rule = typeRule(r, c, type, db, isKey);
+  if (rule.note !== undefined) notes.push(`${c.name}: ${rule.note}`);
+  return rule.sql;
 }
 
 function quote(r: Rules, n: string): string {
@@ -174,6 +205,11 @@ function quote(r: Rules, n: string): string {
 }
 
 const quoteAll = (r: Rules, names: string[]): string => names.map((n) => quote(r, n)).join(", ");
+
+const fullName = (r: Rules, t: Place): string => (t.inSchema === undefined ? "" : `${quote(r, t.inSchema)}.`) + quote(r, t.sqlName);
+
+/** The names in the database of columns of a table. */
+const inDb = (t: Tab, names: string[]): string[] => names.map((n) => t.columns.find((c) => c.name === n)?.sqlName ?? n);
 
 function textOf(r: Rules, s: string): string {
   if (r.literals.backslash_doubled) s = s.replaceAll("\\", "\\\\");
@@ -228,9 +264,24 @@ const short = (name: string): string => (byteLength(name) <= 60 ? name : `${[...
 
 const has = (all: string[][], x: string[]): boolean => all.some((y) => equal(x, y));
 
+/** The table without the foreign keys to other schemas. */
+function withinSchema(t: Tab, all: Tab[]): Tab {
+  const apart = (f: Fk) => all.find((x) => x.name === f.table)?.inSchema !== t.inSchema;
+  const notes = t.foreignKeys.filter(apart).map((f) => `the foreign key to ${f.table} is left out: it is in another schema`);
+  return { ...t, foreignKeys: t.foreignKeys.filter((f) => !apart(f)), notes: [...t.notes, ...notes] };
+}
+
+const ACTIONS = [
+  { key: "onDelete", known: "on_delete", says: "on delete", written: "on-delete" },
+  { key: "onUpdate", known: "on_update", says: "on update", written: "on-update" },
+] as const;
+
+const dashed = (action: string): string => action.replaceAll(" ", "-");
+
 /** Tables in the order to create them, with the foreign keys the database can have. `made`: tables made by other SQL. */
 function ordered(all: Tab[], r: Rules, made: Set<string>): Tab[] {
   const k = r.keys;
+  if (r.schemas?.foreign_key === "in one schema") all = all.map((t) => withinSchema(t, all));
   if (k.foreign_key === "none") return all;
   const keys = new Map<string, string[][]>();
   for (const t of all) {
@@ -238,7 +289,7 @@ function ordered(all: Tab[], r: Rules, made: Set<string>): Tab[] {
     keys.set(t.name, [t.primaryKey, ...t.unique.filter((u) => k.unique !== "index where not null" || full(u))]);
   }
   const targetFirst = k.foreign_key === "in_table, target first";
-  const reach = new Map(all.map((t) => [t.name, new Set([t.name])]));
+  const paths = { onDelete: new Map(all.map((t) => [t.name, new Set([t.name])])), onUpdate: new Map(all.map((t) => [t.name, new Set([t.name])])) };
   const [done, todo] = [[] as Tab[], [...all]];
   while (todo.length > 0) {
     const left = new Set(todo.map((t) => t.name));
@@ -262,26 +313,29 @@ function ordered(all: Tab[], r: Rules, made: Set<string>): Tab[] {
         t.notes.push(`the foreign key to ${f.table} is left out: it closes a circle`);
         continue;
       }
-      const isKnown = () => k.on_delete.includes(f.onDelete.replaceAll(" ", "-"));
       const cols = t.columns.filter((c) => f.columns.includes(c.name));
       const needed = cols.filter((c) => c.required || t.primaryKey.includes(c.name));
-      const refused = (k.on_delete_not_on ?? []).some((x) => {
-        if (x === "identity") return cols.some((c) => c.identity);
-        if (x === "set-null: required") return f.onDelete === "set null" && needed.length > 0;
-        return f.onDelete === "set default" && needed.some((c) => c.default === undefined && !c.attrs.has("default-by"));
-      });
-      if (isKnown() && refused) {
-        t.notes.push(`no on delete ${f.onDelete} from ${f.table}: the database does not allow it for these columns`);
-        f = { ...f, onDelete: "" };
-      }
-      if (k.one_cascade_path && isKnown()) {
-        const below = [...reach.get(t.name)!];
-        const above = [...reach.values()].filter((to) => to.has(f.table));
-        if (above.some((to) => below.some((n) => to.has(n)))) {
-          t.notes.push(`no on delete ${f.onDelete} from ${f.table}: the database allows one path`);
-          f = { ...f, onDelete: "" };
-        } else {
-          for (const to of above) for (const n of below) to.add(n);
+      for (const { key, known, says } of ACTIONS) {
+        const action = f[key];
+        if (!k[known].includes(dashed(action))) continue;
+        const refused = (k.on_delete_not_on ?? []).some((x) => {
+          if (x === "identity") return cols.some((c) => c.identity);
+          if (x === "set-null: required") return action === "set null" && needed.length > 0;
+          return action === "set default" && needed.some((c) => c.default === undefined && !c.attrs.has("default-by"));
+        });
+        if (refused) {
+          t.notes.push(`no ${says} ${action} from ${f.table}: the database does not allow it for these columns`);
+          f = { ...f, [key]: "" };
+        } else if (k.one_cascade_path) {
+          const reach = paths[key];
+          const below = [...reach.get(t.name)!];
+          const above = [...reach.values()].filter((to) => to.has(f.table));
+          if (above.some((to) => below.some((n) => to.has(n)))) {
+            t.notes.push(`no ${says} ${action} from ${f.table}: the database allows one path`);
+            f = { ...f, [key]: "" };
+          } else {
+            for (const to of above) for (const n of below) to.add(n);
+          }
         }
       }
       foreignKeys.push(f);
@@ -291,6 +345,53 @@ function ordered(all: Tab[], r: Rules, made: Set<string>): Tab[] {
   return done;
 }
 
+/** The condition of the CHECK of a column. What cannot be checked is reported. */
+function check(r: Rules, db: string, t: Tab, c: Col, sql: string, needed: boolean, note: (s: string) => void): string | undefined {
+  const { limits, type } = c;
+  const name = quote(r, c.sqlName);
+  const left = (keys: string[], why: string): undefined => {
+    if (keys.length > 0) note(`${c.name}: ${keys.join(", ")} not checked: ${why}`);
+  };
+  if (limits.has("pattern")) left(["pattern"], "every database has its own regular expressions");
+  const all = [...(c.choices.length > 0 ? ["enum"] : []), ...["min", "max", "len-min", "len-max"].filter((k) => limits.has(k))];
+  if (c.sqlTypes.get(db)) return left(all, "the type is from sql-type");
+  if (type.array) return left(all, "the column is an array");
+  const notOn = r.keys.check_not_on ?? [];
+  if (c.identity && notOn.includes("identity")) return left(all, "the database numbers the column");
+  const changes = t.foreignKeys.some((f) => f.columns.includes(c.name) && ACTIONS.some(({ key, known, written }) => r.keys[known].includes(dashed(f[key])) && notOn.includes(`${written} ${dashed(f[key])}`)));
+  if (changes) return left(all, "a foreign key changes the column");
+
+  const parts: string[] = [];
+  if (c.choices.length > 0) parts.push(`${name} in (${c.choices.map((v) => (type.isInteger ? literal(r, v, c, type, db) : textOf(r, v))).join(", ")})`);
+  const compared = (k: string) => (k.endsWith("min") ? ">=" : "<=");
+  let [bounds, lengths] = [all.filter((k) => k === "min" || k === "max"), all.filter((k) => k.startsWith("len"))];
+  if (c.attrs.has("separator")) {
+    left([...bounds, ...lengths], "they are for the parts of a value");
+    [bounds, lengths] = [[], []];
+  }
+  if (bounds.length > 0 && c.attrs.has("parse-as")) {
+    left(bounds, `the column is a text, not a ${c.attrs.get("parse-as")}`);
+  } else if (bounds.length > 0 && typeRule(r, c, type, db, false).text) {
+    left(bounds, "the database keeps the values as text");
+  } else {
+    for (const k of bounds) {
+      const bound = limits.get(k)!;
+      if (/^-?Infinity$/.test(bound) && r.literals.special_numbers === undefined) {
+        left([k], `the database has no ${bound}`);
+        continue;
+      }
+      const v = literal(r, bound, c, type, db);
+      parts.push(`${name} ${compared(k)} ${type.name === "float" ? `cast(${v} as ${sql})` : v}`); // 0.1 of 32 bits is not 0.1 of 64
+    }
+  }
+  if (lengths.length > 0 && type.name !== "string") left(lengths, "the column is no text in the database");
+  else if (r.length.not_on !== undefined && new RegExp(`^(?:${r.length.not_on})$`, "u").test(sql)) left(lengths, "the database does not count the characters of a long text");
+  else parts.push(...lengths.map((k) => `${fill(r.length.sql, { name })} ${compared(k)} ${BigInt(limits.get(k)!)}`));
+  if (parts.length === 0) return undefined;
+  const condition = parts.join(" and ");
+  return r.keys.check_null && !needed ? `${name} is null or (${condition})` : condition;
+}
+
 interface Created {
   before: string[];
   after: string[];
@@ -298,12 +399,15 @@ interface Created {
   notes: string[];
 }
 
-function create(t: Tab, db: string, r: Rules): Created {
+function create(t: Tab, db: string, r: Rules, places: ReadonlyMap<string, Tab>): Created {
   const { keys: k, comments, identity: numbering } = r;
   const out: Created = { before: [], after: [], foreignKeys: [], notes: [...t.notes] };
   const note = (s: string) => out.notes.push(s);
-  const [table, tableText] = [quote(r, t.name), textOf(r, t.name)];
-  if (t.schema !== undefined) note(`schema ${t.schema} is not used: the table goes where the connection points`);
+  const [table, tableText] = [fullName(r, t), textOf(r, t.sqlName)];
+  const schemaText = textOf(r, t.inSchema ?? r.schemas?.default ?? "");
+  const twice = t.columns.find((c, i) => t.columns.findIndex((x) => x.sqlName === c.sqlName) < i);
+  if (twice) refuse(`${t.name}: two columns are called ${twice.sqlName} in the database`);
+  if (t.schema !== undefined && t.inSchema === undefined) note(`schema ${t.schema} is not used: the table goes where the connection points`);
   const keyed = new Set([...t.primaryKey, ...[...t.unique, ...t.index, ...t.foreignKeys.map((f) => f.columns)].flat()]);
   const isKey = (c: Col) => keyed.has(c.name) || c.choices.length > 0;
   const sql = new Map(t.columns.map((c) => [c.name, sqlType(r, c, c.type, db, isKey(c), [])]));
@@ -334,11 +438,11 @@ function create(t: Tab, db: string, r: Rules): Created {
   const [lines, extra] = [[] as string[], [] as string[]];
   let pkDone = false;
   for (const c of t.columns) {
-    const [n, name] = [c.name, quote(r, c.name)];
+    const [n, name] = [c.name, quote(r, c.sqlName)];
     let type = sqlType(r, c, c.type, db, isKey(c), out.notes);
     if (c.identity) type = own(numbering.types, type) ?? type;
     const needed = c.required || t.primaryKey.includes(n);
-    const filled: Record<string, string> = { table, name, type, table_text: tableText, name_text: textOf(r, n) };
+    const filled: Record<string, string> = { table, name, type, table_text: tableText, name_text: textOf(r, c.sqlName), schema_text: schemaText };
     if (r.not_null && !needed && !type.startsWith(r.not_null.except)) type = r.not_null.nullable.replace("{type}", () => type);
     let line = `${name} ${type}`;
     if (c.identity) {
@@ -346,7 +450,7 @@ function create(t: Tab, db: string, r: Rules): Created {
       if (i.column === undefined || (i.only_primary_key && !equal(pk, [n]))) {
         note(`${n}: ${i.note ?? "no numbering of new records outside the primary key"}`);
       } else {
-        filled.sequence = quote(r, short(`seq_${t.name}_${n}`));
+        filled.sequence = fullName(r, { sqlName: short(`seq_${t.name}_${n}`), inSchema: t.inSchema });
         filled.sequence_text = textOf(r, filled.sequence);
         for (const x of i.before ?? []) out.before.push(fill(x, filled) + (c.start !== undefined && x.startsWith("create sequence") ? ` start with ${c.start}` : ""));
         line = fill(i.column, filled);
@@ -367,12 +471,6 @@ function create(t: Tab, db: string, r: Rules): Created {
       line += wrapped ? ` default (${x})` : ` default ${x}`;
     }
     if (needed && !r.not_null && !(pkDone && equal(pk, [n]))) line += " not null";
-    if (c.choices.length > 0 && !c.sqlTypes.has(db) && !c.type.array) {
-      const check = `${name} in (${c.choices.map((v) => (c.type.isInteger ? literal(r, v, c, c.type, db) : textOf(r, v))).join(", ")})`;
-      const named = () => quote(r, short(`ck_${t.name}_${n}`));
-      if (k.check !== "in_table") out.after.push(`alter table ${table} add constraint ${named()} check ${check}`);
-      else line += `${k.check_named ? ` constraint ${named()}` : ""} check (${check})`;
-    }
     const about = c.attrs.get("description");
     if (about) {
       filled.text = textOf(r, about);
@@ -380,36 +478,44 @@ function create(t: Tab, db: string, r: Rules): Created {
       else if (comments.column !== undefined) out.after.push(fill(comments.column, filled));
       else if (comments.note !== undefined) note(comments.note);
     }
+    const condition = check(r, db, t, c, sql.get(n)!, needed, note);
+    if (condition !== undefined) {
+      const named = () => quote(r, short(`ck_${t.name}_${n}`));
+      if (k.check !== "in_table") out.after.push(`alter table ${table} add constraint ${named()} check (${condition})`);
+      else line += `${k.check_named ? ` constraint ${named()}` : ""} check (${condition})`;
+    }
     lines.push(line);
   }
   lines.push(...extra);
   if (pk.length > 0 && k.primary_key === "none") note("the primary key is not checked");
-  else if (pk.length > 0 && !pkDone) lines.push(`primary key (${quoteAll(r, pk)})`);
+  else if (pk.length > 0 && !pkDone) lines.push(`primary key (${quoteAll(r, inDb(t, pk))})`);
   unique.forEach((u, i) => {
     const full = u.every((n) => pk.includes(n) || t.columns.some((c) => c.required && c.name === n));
-    const names = quoteAll(r, u);
+    const names = quoteAll(r, inDb(t, u));
     if (k.unique === "none") note("no unique keys");
     else if (k.unique === "ok" || full) lines.push(`unique (${names})`);
     // nulls would count as equal
-    else out.after.push(`create unique index ${quote(r, short(`uq_${t.name}_${i}`))} on ${table} (${names}) where ${u.map((n) => `${quote(r, n)} is not null`).join(" and ")}`);
+    else out.after.push(`create unique index ${quote(r, short(`uq_${t.name}_${i}`))} on ${table} (${names}) where ${inDb(t, u).map((n) => `${quote(r, n)} is not null`).join(" and ")}`);
   });
   index.forEach((x, i) => {
     if (k.index === "none") note("no indexes");
-    else out.after.push(`create index ${quote(r, short(`ix_${t.name}_${i}`))} on ${table} (${quoteAll(r, x)})`);
+    else out.after.push(`create index ${quote(r, short(`ix_${t.name}_${i}`))} on ${table} (${quoteAll(r, inDb(t, x))})`);
   });
   foreignKeys.forEach((f, i) => {
     if (k.foreign_key === "none") return void note("no foreign keys");
-    let q = `foreign key (${quoteAll(r, f.columns)}) references ${quote(r, f.table)} (${quoteAll(r, f.target)})`;
-    if (f.onDelete !== "" && f.onDelete !== "no action") {
-      if (k.on_delete.includes(f.onDelete.replaceAll(" ", "-"))) q += ` on delete ${f.onDelete}`;
-      else note(`no on delete ${f.onDelete}`);
+    const to = places.get(f.table)!;
+    let q = `foreign key (${quoteAll(r, inDb(t, f.columns))}) references ${fullName(r, to)} (${quoteAll(r, inDb(to, f.target))})`;
+    for (const { key, known, says } of ACTIONS) {
+      if (f[key] === "" || f[key] === "no action") continue;
+      if (k[known].includes(dashed(f[key]))) q += ` ${says} ${f[key]}`;
+      else note(`no ${says} ${f[key]}`);
     }
     if (k.foreign_key.startsWith("in_table")) lines.push(q);
     else out.foreignKeys.push(`alter table ${table} add ${k.foreign_key_named ? `constraint ${quote(r, short(`fk_${t.name}_${i}`))} ` : ""}${q}`);
   });
-  let end = (r.after_table ?? "").replace("{key}", () => (pk.length === 0 ? "tuple()" : `(${quoteAll(r, pk)})`));
+  let end = (r.after_table ?? "").replace("{key}", () => (pk.length === 0 ? "tuple()" : `(${quoteAll(r, inDb(t, pk))})`));
   if (t.description) {
-    const filled = { table, table_text: tableText, text: textOf(r, t.description) };
+    const filled = { table, table_text: tableText, schema_text: schemaText, text: textOf(r, t.description) };
     if (comments.in_table !== undefined) end += fill(comments.in_table, filled);
     else if (comments.table !== undefined) out.after.push(fill(comments.table, filled));
     else if (comments.note !== undefined) note(comments.note);
@@ -420,7 +526,7 @@ function create(t: Tab, db: string, r: Rules): Created {
 }
 
 /** A table of a file, its columns in the order of the data. */
-function tabOf(t: Table, name: string): Tab {
+function tabOf(t: Table, name: string, r: Rules, schemas: boolean): Tab {
   const string = Type.parse("string")!;
   const notes: string[] = [];
   const columns = t.columns.map((c): Col => {
@@ -434,6 +540,8 @@ function tabOf(t: Table, name: string): Tab {
     });
     return {
       name: label,
+      sqlName: a.get("sql-name") ?? label,
+      limits: c.limits,
       position: c.position ?? c.index ?? Infinity,
       type: c.type ?? string,
       attrs: a,
@@ -450,17 +558,19 @@ function tabOf(t: Table, name: string): Tab {
     if (t.columnAt(p)) continue;
     const cell = t.headerCells?.[p] || `column_${p}`;
     notes.push(`${cell}: not described: taken for a text`);
-    columns.push({ name: cell, position: p, type: string, attrs: new Attrs(), choices: [], required: false, unsigned: false, identity: false, sqlTypes: new Map() });
+    columns.push({ name: cell, sqlName: cell, limits: new Map(), position: p, type: string, attrs: new Attrs(), choices: [], required: false, unsigned: false, identity: false, sqlTypes: new Map() });
   }
   columns.sort((a, b) => (a.position === b.position ? 0 : a.position - b.position));
   return {
     name,
+    sqlName: t.keys.get("sql-name") ?? name,
+    inSchema: schemas && r.schemas ? t.keys.get("schema") : undefined,
     schema: t.keys.get("schema"),
     description: t.keys.get("description"),
     primaryKey: t.primaryKey,
     unique: [...t.unique, ...columns.filter((c) => c.attrs.flag("unique")).map((c) => [c.name])],
     index: t.index,
-    foreignKeys: t.foreignKeys.map((f) => ({ columns: f.columns, table: f.table, target: f.target, onDelete: (f.onDelete ?? "").replaceAll("-", " ") })),
+    foreignKeys: t.foreignKeys.map((f) => ({ columns: f.columns, table: f.table, target: f.target, onDelete: (f.onDelete ?? "").replaceAll("-", " "), onUpdate: (f.onUpdate ?? "").replaceAll("-", " ") })),
     columns,
     notes,
   };
@@ -504,10 +614,10 @@ export function sqlFor(doc: Doc, dialect: string, keyword?: "sql-pre-data" | "sq
  * Everything that makes the tables of a file in a database: `postgres`, `mysql`, or with a version, `postgres-17`.
  * Throws a {@link DdlError} when they cannot be made.
  */
-export function script(doc: Doc, dialect: string): Script {
+export function script(doc: Doc, dialect: string, { schemas = false }: ScriptOptions = {}): Script {
   const r = rulesFor(dialect);
   const db = baseOf(dialect);
-  const out: Script = { dialect, before: [], after: [], notes: [], order: [] };
+  const out: Script = { dialect, before: [], after: [], notes: [], order: [], schemas };
   const written = new Map<number, string[]>();
   const last: string[] = [];
   for (const s of doc.sql) {
@@ -519,12 +629,15 @@ export function script(doc: Doc, dialect: string): Script {
   }
   const all: Tab[] = [];
   for (const t of doc.tables) {
-    if (t.name !== undefined) all.push(tabOf(t, t.name));
+    if (t.name !== undefined) all.push(tabOf(t, t.name, r, schemas));
     else if (!written.has(t.position)) refuse(`table ${t.position} has no name: write # table name=…`);
   }
   const position = (name: string) => doc.table(name)!.position;
   const made = new Set(all.map((t) => t.name).filter((n) => written.has(position(n))));
   const foreignKeys: string[] = [];
+  const places = new Map(all.map((t) => [t.name, t]));
+  const there = new Set<string>();
+  const madeSchemas = new Set<string>();
   for (const t of ordered(all, r, made)) {
     out.order.push(t.name);
     const own = written.get(position(t.name));
@@ -534,7 +647,16 @@ export function script(doc: Doc, dialect: string): Script {
       out.notes.push(`${t.name}: made by the SQL in the file`);
       continue;
     }
-    const c = create(t, db, r);
+    const place = JSON.stringify([t.inSchema, t.sqlName]);
+    if (there.has(place)) refuse(`two tables are called ${t.sqlName} in the database${schemas || t.schema === undefined ? "" : "; they may be in different schemas: ask for schemas"}`);
+    there.add(place);
+    if (t.inSchema !== undefined && !madeSchemas.has(t.inSchema)) {
+      madeSchemas.add(t.inSchema);
+      const { create: sql, note } = r.schemas!;
+      if (sql !== undefined) out.before.push(fill(sql, { schema: quote(r, t.inSchema), schema_text: textOf(r, t.inSchema) }));
+      if (note !== undefined) out.notes.push(`${t.inSchema}: ${note}`);
+    }
+    const c = create(t, db, r, places);
     out.before.push(...c.before);
     out.after.push(...c.after);
     foreignKeys.push(...c.foreignKeys);
@@ -570,11 +692,12 @@ export function* statements(doc: Doc, script: Script): Generator<string> {
     if (!t) continue;
     if (!t.read) refuse(`${n}: the data in ${t.reference} cannot be read`);
     if (t.records.length === 0) continue;
-    const columns = tabOf(t, n).columns.filter((c) => c.position < (t.width ?? 0));
-    const table = quote(r, n);
+    const tab = tabOf(t, n, r, script.schemas);
+    const columns = tab.columns.filter((c) => c.position < (t.width ?? 0));
+    const table = fullName(r, tab);
     const around = (all: string[] = []) => (columns.some((c) => c.identity) ? all.filter((q) => q.includes("identity_insert")).map((q) => fill(q, { table })) : []);
     yield* around(r.identity.before_data);
-    const head = `insert into ${table} (${quoteAll(r, columns.map((c) => c.name))}) values\n`;
+    const head = `insert into ${table} (${quoteAll(r, columns.map((c) => c.sqlName))}) values\n`;
     for (const group of r.keys.foreign_key === "in_table, target first" ? levels(t) : [t.records]) {
       let rows: string[] = [];
       let size = byteLength(head);

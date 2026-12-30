@@ -258,7 +258,10 @@ function constraints(doc: Doc, { c, type, parts, read: readPart }: Col): void {
       if (below) limit = undefined;
     }
     if (limit === undefined) doc.report(d.invalid ?? "constraint-invalid", c.line, `${k}, ${c.label}`);
-    else good.set(k, limit);
+    else {
+      good.set(k, limit);
+      c.limits.set(k, v);
+    }
   }
   for (const [k, limit] of good) {
     const keeps = (x: string): boolean => {

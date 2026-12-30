@@ -201,7 +201,7 @@ export const isSystem = (s: string): boolean => s === "#" || s.startsWith("# ");
 /** Lines of a block that wait until the whole file is read. */
 class Block {
   columns: Column[] = [];
-  foreignKeys: { line: number; columns?: string[]; references?: string; onDelete?: string }[] = [];
+  foreignKeys: { line: number; columns?: string[]; references?: string; onDelete?: string; onUpdate?: string }[] = [];
   sets: { index: boolean; line: number; columns?: string[] }[] = [];
   labels: { line: number; column: string; value: string; label: string }[] = [];
   meta = new Map<string, string>();
@@ -415,8 +415,8 @@ class Reading {
       this.#column(this.#kv(kw, payload, line), line, t?.header ?? true, block.columns);
     } else if (kw === "foreign-key") {
       const a = this.#checkKeys(kw, this.#kv(kw, payload, line), line);
-      const [columns, references, onDelete] = [a.get("columns"), a.get("references"), a.get("on-delete")];
-      block.foreignKeys.push({ line, ...(columns !== undefined && { columns: list(columns) }), ...(references !== undefined && { references }), ...(onDelete !== undefined && { onDelete }) });
+      const [columns, references, onDelete, onUpdate] = ["columns", "references", "on-delete", "on-update"].map((k) => a.get(k));
+      block.foreignKeys.push({ line, ...(columns !== undefined && { columns: list(columns) }), ...(references !== undefined && { references }), ...(onDelete !== undefined && { onDelete }), ...(onUpdate !== undefined && { onUpdate }) });
     } else if (kw === "unique" || kw === "index") {
       const columns = this.#checkKeys(kw, this.#kv(kw, payload, line), line).get("columns");
       block.sets.push({ index: kw === "index", line, ...(columns !== undefined && { columns: list(columns) }) });
@@ -698,18 +698,18 @@ function resolveKeys(doc: Doc, blocks: Block[]): void {
       t.setLines.set(s.columns.join(","), s.line);
       (s.index ? t.index : t.unique).push(s.columns);
     }
-    const keys: { columns: string[]; references: string; line: number; onDelete?: string }[] = [];
+    const keys: { columns: string[]; references: string; line: number; actions?: Pick<ForeignKey, "onDelete" | "onUpdate"> }[] = [];
     for (const c of t.columns) {
       const references = c.get("references");
       if (references === undefined) continue;
       if (c.name === undefined) doc.report("references-unresolved", c.line, references);
       else keys.push({ columns: [c.name], references, line: c.line });
     }
-    for (const { line, columns, references, onDelete } of block.foreignKeys) {
-      if (columns && references !== undefined) keys.push({ columns, references, line, ...(onDelete !== undefined && { onDelete }) });
+    for (const { line, columns, references, ...actions } of block.foreignKeys) {
+      if (columns && references !== undefined) keys.push({ columns, references, line, actions });
       else doc.report("references-unresolved", line);
     }
-    for (const { columns, references, line, onDelete } of keys) {
+    for (const { columns, references, line, actions } of keys) {
       const [name, names] = cut(references, ".");
       const to = doc.table(name);
       const target = names === undefined ? (to?.primaryKey ?? []) : list(names);
@@ -717,7 +717,7 @@ function resolveKeys(doc: Doc, blocks: Block[]): void {
         doc.report("references-unresolved", line, name);
         continue;
       }
-      const f: ForeignKey = { columns, table: name, target: [...target], ...(onDelete !== undefined && { onDelete }) };
+      const f: ForeignKey = { columns, table: name, target: [...target], ...actions };
       t.foreignKeys.push(f);
     }
   });
