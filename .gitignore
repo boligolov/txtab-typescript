@@ -3,6 +3,5 @@ dist/
 *.tgz
 .idea/
 
-# vocabularies of the specification: scripts/fetch-spec downloads them
+# what scripts/fetch-spec downloads; the modules made from it are in src/data
 /data/
-/src/data/
