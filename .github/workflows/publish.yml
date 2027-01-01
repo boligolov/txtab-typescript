@@ -1,0 +1,60 @@
+# The package for npm.
+# A tag such as v1.0.0-beta.1 tests, builds and publishes it. Started by hand, it only tests and builds.
+# No stored token: npm trusts this file and the environment "npm" (Trusted Publisher in the settings of the package).
+# npm allows that only for a package that exists, so the first version is published by a person, and its tag changes nothing here.
+name: publish
+
+on:
+  push:
+    tags: ["v*"]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  test:
+    uses: ./.github/workflows/test.yml
+
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
+        with:
+          node-version: "24"
+      - name: The tag is the version of package.json
+        if: github.ref_type == 'tag'
+        run: test "$(node -p 'require("./package.json").version')" = "${GITHUB_REF_NAME#v}"
+      - run: npm ci
+      # the tests are in the job above
+      - run: npm run build
+      - run: npm pack --ignore-scripts
+      - uses: actions/upload-artifact@v7
+        with:
+          name: package
+          path: txtab-*.tgz
+          if-no-files-found: error
+
+  publish:
+    if: github.ref_type == 'tag'
+    needs: [test, build]
+    runs-on: ubuntu-latest
+    environment: npm
+    permissions:
+      id-token: write
+    steps:
+      - uses: actions/download-artifact@v8
+        with:
+          name: package
+      # trusted publishing needs npm 11.5.1 and Node.js 22.14
+      - uses: actions/setup-node@v7
+        with:
+          node-version: "24"
+          registry-url: https://registry.npmjs.org
+      - name: Publish, unless this version is there
+        run: |
+          version=${GITHUB_REF_NAME#v}
+          if npm view "txtab@$version" version; then echo "txtab $version is in npm already"; exit 0; fi
+          case "$version" in *-*) tag=beta ;; *) tag=latest ;; esac
+          npm publish "./txtab-$version.tgz" --tag "$tag" --access public
