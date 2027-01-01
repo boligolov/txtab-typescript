@@ -1,6 +1,6 @@
 // Made by scripts/data.ts from core.json of the specification. Do not edit.
 const data: unknown = {
-  "$schema": "https://texttables.dev/spec/core.schema.json",
+  "$schema": "https://txtab.dev/spec/core.schema.json",
   "format": "texttables",
   "version": "1",
   "status": "draft",

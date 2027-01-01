@@ -1,6 +1,6 @@
 // Made by scripts/data.ts from ddl.json of the specification. Do not edit.
 const data: unknown = {
-  "$schema": "https://texttables.dev/spec/ddl.schema.json",
+  "$schema": "https://txtab.dev/spec/ddl.schema.json",
   "format": "texttables",
   "version": "1",
   "status": "draft",
