@@ -11,7 +11,7 @@
     "schema"
   ],
   "license": "MIT",
-  "homepage": "https://texttables.dev",
+  "homepage": "https://txtab.dev",
   "repository": {
     "type": "git",
     "url": "git+https://github.com/boligolov/txtab-typescript.git"
