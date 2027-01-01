@@ -6,7 +6,9 @@ in Node.js 22.18 or later and in the browser.
 
 It never connects to a database and never runs SQL: it gives you the statements.
 
-Not published yet. Until then: `npm run build`, then `npm install ../txtab-typescript`.
+```sh
+npm install txtab@beta
+```
 
 ## Read
 

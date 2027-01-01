@@ -1,6 +1,6 @@
 {
   "name": "txtab",
-  "version": "1.0.0-dev.0",
+  "version": "1.0.0-beta.1",
   "description": "Text Tables (.txtab): CSV that describes itself. Reads, checks, writes and changes the files, and makes SQL. For Node.js and the browser.",
   "keywords": [
     "csv",
